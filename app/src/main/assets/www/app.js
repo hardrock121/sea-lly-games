@@ -241,7 +241,7 @@ const who = p => `<span class="who">${esc(p.emoji)} ${esc(p.name)}</span>`;
 function topbar() {
   let info = '';
   if (S && S.phase === 'game') { const g = S.game; info = `<span class="prog">${GAMES[g.type].icon} ${g.i + 1}/${g.n}</span>`; }
-  return `<div class="top"><span class="logo">🌊 Sea-lly Games</span>${info}
+  return `<div class="top"><span class="logo">🌊${info ? '' : ' Sea-lly Games'}</span>${info}
     ${S && S.phase === 'game' ? btn('quit', '', '✖', 'icon') : ''}${btn('sub', 'board', '🏆', 'icon')}</div>`;
 }
 
