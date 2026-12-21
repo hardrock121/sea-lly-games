@@ -1,0 +1,29 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Server smoke test
+        run: |
+          javac -d out app/src/main/java/com/family/partygames/GameServer.java ci/ServerTest.java
+          java -cp out ServerTest
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Publish release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk sea-lly-games.apk
+          gh release create "v1.0.${{ github.run_number }}" sea-lly-games.apk --latest \
+            --title "Sea-lly Games v1.0.${{ github.run_number }}" \
+            --notes "Download sea-lly-games.apk on the Android host phone and install it."
