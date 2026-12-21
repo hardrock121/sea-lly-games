@@ -22,7 +22,12 @@ jobs:
         with: { gradle-version: '8.7' }
       - name: Restore signing key (stable key so new APKs install as updates)
         env: { KEYSTORE_B64: '${{ secrets.KEYSTORE_B64 }}' }
-        run: if [ -n "$KEYSTORE_B64" ]; then mkdir -p keys && echo "$KEYSTORE_B64" | base64 -d > keys/seally.p12; else echo 'No KEYSTORE_B64 secret: using the default debug key'; fi
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p keys && echo "$KEYSTORE_B64" | base64 -d > keys/seally.p12
+          else
+            echo "No KEYSTORE_B64 secret, using the default debug key"
+          fi
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Publish release
