@@ -21,6 +21,7 @@ const GAMES = {
   tap: { name: 'Octo-Tap', icon: '🐙', blurb: '5 rounds of lightning reflexes' },
 };
 const ROUNDS = { trivia: 8, bluff: 4, tap: 5 };
+for (const [k, m] of Object.entries(MODS)) GAMES[k] = { name: m.name, icon: m.icon, blurb: m.blurb, strategy: true };
 const EMOJIS = ['🦄', '🐙', '🦈', '🐢', '🦩', '🍍', '🥥', '🌴', '🦀', '🐬', '🏴‍☠️', '🍕', '🤖', '🦖', '🐸', '🌮'];
 const TAPS = {
   green: 'Tap the moment the screen turns <b class="gr">GREEN</b>!',
@@ -34,12 +35,17 @@ const L = { sub: null, passOk: '', sent: {}, tapping: false, emo: null, ipIdx: 0
 // ---------------- engine (runs on host only) ----------------
 const emptyBoard = () => ({ p: {}, h: [], used: [] });
 const bump = () => { S.k++; };
-const pname = id => { const p = S.players.find(p => p.id === id); return p ? p.emoji + ' ' + p.name : '👻'; };
+// Seated players for the current game: humans who were there at the start, plus any robots.
+const gp = () => { const g = S && S.game; return g && g.seats ? S.players.filter(p => g.seats.includes(p.id)).concat(g.bots || []) : S.players; };
+const pname = id => { const p = gp().find(p => p.id === id); return p ? p.emoji + ' ' + p.name : '👻'; };
+const addScore = (pid, n) => { S.scores[pid] = (S.scores[pid] || 0) + n; };
 
 function needs() {
   if (!S || S.phase !== 'game') return [];
-  const g = S.game, done = ({ 'trivia:ask': g.ans, 'bluff:write': g.fakes, 'bluff:pick': g.picks, 'tap:play': g.res })[g.type + ':' + g.stage];
-  return done ? S.players.filter(p => !(p.id in done)) : [];
+  const g = S.game;
+  if (MODS[g.type]) return MODS[g.type].needs(g);
+  const done = ({ 'trivia:ask': g.ans, 'bluff:write': g.fakes, 'bluff:pick': g.picks, 'tap:play': g.res })[g.type + ':' + g.stage];
+  return done ? gp().filter(p => !(p.id in done)) : [];
 }
 
 function apply(a) {
@@ -53,6 +59,7 @@ function apply(a) {
     return;
   }
   if (a.t === 'leave') { S.players = pl.filter(p => p.id !== a.pid); if (S.phase === 'game' && !needs().length) advance(true); return; }
+  if (a.t === 'bots') { S.bots = Math.max(0, Math.min(3, a.v | 0)); return; }
   if (a.t === 'resetBoard') { S.board = emptyBoard(); saveBoard(); return; }
   if (a.k !== S.k) return; // stale button press from an earlier screen
   if (a.t === 'start' && S.phase === 'lobby' && GAMES[a.game]) return start(a.game, a.cat);
@@ -73,6 +80,13 @@ function start(type, cat) {
     return f;
   };
   const g = { type, i: 0, n: ROUNDS[type] };
+  const m = MODS[type];
+  if (m) {
+    const humans = S.players.length, nb = m.fill ? Math.min(8, Math.max(humans + (S.bots || 0), m.fill)) - humans : m.bots ? S.bots || 0 : 0;
+    Object.assign(g, { seats: S.players.map(p => p.id), bots: makeBots(Math.max(0, nb)) });
+    S.game = g; S.scores = {}; S.phase = 'game';
+    m.start(g); bump(); return;
+  }
   if (type === 'trivia') {
     if (!TRIVIA[cat] && cat !== 'mix') cat = 'mix';
     const cats = cat === 'mix' ? Object.keys(TRIVIA) : [cat];
@@ -94,7 +108,14 @@ function start(type, cat) {
 
 function act(pid, v) {
   const g = S.game;
-  if (!S.players.some(p => p.id === pid)) return;
+  if (!gp().some(p => p.id === pid)) return;
+  if (MODS[g.type]) {
+    const r = MODS[g.type].act(g, pid, v);
+    if (!r) return;
+    if (r === 'bump') bump();
+    if (!needs().length) advance(false);
+    return;
+  }
   const st = g.type + ':' + g.stage;
   if (st === 'trivia:ask' && !(pid in g.ans)) g.ans[pid] = v | 0;
   else if (st === 'bluff:write' && !(pid in g.fakes)) {
@@ -113,7 +134,8 @@ function act(pid, v) {
 }
 
 function advance(force) {
-  const g = S.game, add = (pid, n) => { S.scores[pid] = (S.scores[pid] || 0) + n; };
+  const g = S.game, add = addScore;
+  if (MODS[g.type]) { if (MODS[g.type].advance(g, force)) bump(); return; }
   const st = g.type + ':' + g.stage;
   if (st === 'trivia:ask') {
     const q = g.qs[g.i];
@@ -140,6 +162,11 @@ function advance(force) {
 function next() {
   if (S.phase === 'results') { S.phase = 'lobby'; S.game = null; bump(); return; }
   const g = S.game;
+  if (S.phase === 'game' && MODS[g.type]) {
+    if (needs().length) return;
+    if (MODS[g.type].next(g) === 'end') return endGame();
+    return bump();
+  }
   if (S.phase !== 'game' || g.stage !== 'reveal') return;
   if (++g.i >= Math.min(g.n, (g.qs || g.ps || g.rs).length)) return endGame();
   if (g.type === 'trivia') Object.assign(g, { stage: 'ask', ans: {} });
@@ -150,9 +177,12 @@ function next() {
 
 function endGame() {
   const g = S.game, B = S.board;
-  const rows = S.players.map(p => ({ p, s: S.scores[p.id] || 0 })).sort((a, b) => b.s - a.s);
-  const top = rows.length ? rows[0].s : 0, winners = rows.filter(r => r.s === top && top > 0);
+  const notes = MODS[g.type] && MODS[g.type].final ? MODS[g.type].final(g) : [];
+  const rows = gp().map(p => ({ p, s: S.scores[p.id] || 0 })).sort((a, b) => b.s - a.s);
+  const top = rows.length ? rows[0].s : 0, team = MODS[g.type] && MODS[g.type].winners ? MODS[g.type].winners(g) : null;
+  const winners = team ? rows.filter(r => team.includes(r.p.id)) : rows.filter(r => r.s === top && top > 0);
   for (const r of rows) {
+    if (r.p.bot) continue; // robots play, but stay off the family leaderboard
     const key = r.p.name.toLowerCase();
     const e = B.p[key] || (B.p[key] = { pts: 0, wins: 0, games: 0 });
     Object.assign(e, { name: r.p.name, emoji: r.p.emoji });
@@ -160,7 +190,7 @@ function endGame() {
   }
   B.h.unshift({ t: Date.now(), g: g.type, cat: g.cat || '', w: winners.map(r => r.p.emoji + ' ' + r.p.name), s: rows.map(r => [r.p.emoji + ' ' + r.p.name, r.s]) });
   B.h = B.h.slice(0, 60);
-  S.result = { type: g.type, cat: g.cat || '', rows: rows.map(r => [r.p.id, r.s]), w: winners.map(r => r.p.id) };
+  S.result = { type: g.type, cat: g.cat || '', rows: rows.map(r => [r.p.emoji + ' ' + r.p.name, r.s]), w: winners.map(r => r.p.emoji + ' ' + r.p.name), notes, team: !!team };
   S.phase = 'results'; S.game = null; bump();
   saveBoard();
 }
@@ -171,9 +201,26 @@ function saveBoard() {
   if (server) fetch('/api/board', { method: 'POST', body: JSON.stringify(S.board) }).catch(() => {});
 }
 let pubBusy = false, pubDirty = false;
+// Robots move on the host after a short pause so people can follow along.
+let botTimer = null;
+function scheduleBots() {
+  if (botTimer || !S || S.phase !== 'game' || !needs().some(p => p.bot)) return;
+  botTimer = setTimeout(() => {
+    botTimer = null;
+    if (S.phase !== 'game' || !MODS[S.game.type]) return;
+    for (const b of needs().filter(p => p.bot)) {
+      if (!needs().some(p => p.id === b.id)) continue;
+      const before = S.k + JSON.stringify(needs().map(p => p.id));
+      act(b.id, MODS[S.game.type].bot(S.game, b));
+      if (before === S.k + JSON.stringify(needs().map(p => p.id))) console.warn('bot move rejected', b.id); // avoid silent stalls
+    }
+    publish();
+  }, 900 + Math.random() * 700);
+}
 async function publish() {
   ls.set('hostState', S);
   render();
+  scheduleBots();
   if (!server) return;
   pubDirty = true;
   if (pubBusy) return;
@@ -203,7 +250,7 @@ async function hostBoot() {
   board = board || ls.get('board', null) || emptyBoard();
   board.used = board.used || [];
   const prev = ls.get('hostState', null);
-  S = { k: ((prev && prev.k) || 0) + 1, phase: 'lobby', players: (prev && prev.players) || [], scores: {}, game: null, board };
+  S = { k: ((prev && prev.k) || 0) + 1, phase: 'lobby', players: (prev && prev.players) || [], bots: (prev && prev.bots) || 0, scores: {}, game: null, board };
   if (server) await fetch('/api/reset', { method: 'POST' }).catch(() => {});
   publish();
   if (!server) return;
@@ -240,7 +287,7 @@ const who = p => `<span class="who">${esc(p.emoji)} ${esc(p.name)}</span>`;
 
 function topbar() {
   let info = '';
-  if (S && S.phase === 'game') { const g = S.game; info = `<span class="prog">${GAMES[g.type].icon} ${g.i + 1}/${g.n}</span>`; }
+  if (S && S.phase === 'game') { const g = S.game; info = `<span class="prog">${MODS[g.type] ? MODS[g.type].prog(g) : `${GAMES[g.type].icon} ${g.i + 1}/${g.n}`}</span>`; }
   return `<div class="top"><span class="logo">🌊${info ? '' : ' Sea-lly Games'}</span>${info}
     ${S && S.phase === 'game' ? btn('quit', '', '✖', 'icon') : ''}${btn('sub', 'board', '🏆', 'icon')}</div>`;
 }
@@ -249,9 +296,10 @@ function view() {
   if (!S) return [topbar(), `<div class="card center"><div class="huge bob">🛳️</div><h2>Looking for the host phone…</h2>
     <p>Make sure this phone is on the host's <b>Hotspot Wi‑Fi</b>.</p></div>`];
   if (L.sub === 'board') return boardView();
+  if (L.sub === 'role') return roleView();
   if (S.phase === 'lobby') return lobbyView();
   if (S.phase === 'results') return resultsView();
-  const mine = S.players.filter(p => p.dev === DEV);
+  const mine = gp().filter(p => p.dev === DEV);
   const need = needs().filter(p => p.dev === DEV && !(Date.now() - (L.sent[S.k + ':' + p.id] || 0) < 8000));
   if (need.length) {
     const p = need[0], g = S.game;
@@ -302,8 +350,11 @@ function lobbyView() {
       out.push(`<div class="card"><h3>🧠 Pick a category</h3><div class="cats">${Object.entries(TRIVIA).map(([k, c]) =>
         btn('cat', k, `<span>${c.icon}</span>${c.name}`, 'cat')).join('')}${btn('cat', 'mix', '<span>🌀</span>Mix it up!', 'cat')}</div>${btn('sub', 'trivia', 'Back', 'ghost small')}</div>`);
     } else {
-      out.push(`<div class="games">${Object.entries(GAMES).map(([k, g], i) =>
-        `<button class="game g${i}" data-do="start" data-v="${k}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.blurb}</small></button>`).join('')}</div>`);
+      const list = strat => `<div class="games">${Object.entries(GAMES).map(([k, g], i) => !g.strategy === !strat ?
+        `<button class="game g${i}" data-do="start" data-v="${k}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.blurb}</small></button>` : '').join('')}</div>`;
+      out.push(`<h3 class="sec">⚡ Quick games · 3–5 min</h3>${list(false)}`);
+      out.push(`<h3 class="sec">♟️ Strategy games · 8–10 min</h3><div class="card botbox"><div><b>🤖 Robot crewmates</b><small>Fill extra seats in strategy games. Midnight Mutiny always fills up to 7.</small></div>
+        <div class="stepper">${btn('bots', (S.bots || 0) - 1, '−', 'ghost')}<b>${S.bots || 0}</b>${btn('bots', (S.bots || 0) + 1, '+', 'ghost')}</div></div>${list(true)}`);
     }
   }
   return out;
@@ -319,6 +370,7 @@ const blank = q => esc(q).replace('___', '<span class="blank">_____</span>');
 const fill = (q, a) => esc(q).replace('___', `<span class="filled">${esc(a)}</span>`);
 
 function inputView(p) {
+  if (MODS[S.game.type]) return MODS[S.game.type].input(S.game, p);
   const g = S.game, st = g.type + ':' + g.stage;
   if (st === 'trivia:ask') {
     const q = g.qs[g.i];
@@ -345,7 +397,7 @@ function inputView(p) {
 }
 
 function scoresCard(title = 'Scores this game') {
-  const rows = S.players.map(p => [p, S.scores[p.id] || 0]).sort((a, b) => b[1] - a[1]);
+  const rows = gp().map(p => [p, S.scores[p.id] || 0]).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...rows.map(r => r[1]));
   return `<div class="card"><h3>${title}</h3>${rows.map(([p, s], i) => `<div class="srow"><span class="rk">${['🥇', '🥈', '🥉'][i] || '　'}</span>
     <span class="nm">${esc(p.emoji)} ${esc(p.name)}</span><span class="bar"><i style="width:${Math.round(100 * s / max)}%"></i></span><b>${s}</b></div>`).join('')}</div>`;
@@ -355,10 +407,13 @@ function nextBtn() {
   return `<div class="card slim">${btn('next', '', last ? 'Final results 🏆' : 'Next ➡️', 'go big')}</div>`;
 }
 
-function publicView() {
-  const g = S.game, st = g.type + ':' + g.stage, waiting = needs();
-  const waitCard = () => `<div class="card center"><h3>⏳ Waiting for…</h3><div class="chips">${waiting.map(p => `<span class="chip pulse">${esc(p.emoji)} ${esc(p.name)}</span>`).join('')}</div>
+function waitCard() {
+  return `<div class="card center"><h3>⏳ Waiting for…</h3><div class="chips">${needs().map(p => `<span class="chip pulse">${esc(p.emoji)} ${esc(p.name)}${p.bot ? ' 💭' : ''}</span>`).join('')}</div>
     ${btn('force', '', 'Skip the slowpokes ⏩', 'ghost small')}</div>`;
+}
+function publicView() {
+  if (MODS[S.game.type]) return MODS[S.game.type].pub(S.game);
+  const g = S.game, st = g.type + ':' + g.stage;
   if (st === 'trivia:ask') { const q = g.qs[g.i]; return [topbar(), `<div class="card q"><div class="meta">${TRIVIA[q.cat].icon} ${TRIVIA[q.cat].name}</div><h2>${esc(q.q)}</h2></div>`, waitCard()]; }
   if (st === 'bluff:write') return [topbar(), `<div class="card q"><div class="meta">Everyone is cooking up fibs… 🍳</div><h2>${blank(g.ps[g.i].q)}</h2></div>`, waitCard()];
   if (st === 'bluff:pick') return [topbar(), `<div class="card q"><div class="meta">Hunting for the truth… 🔍</div><h2>${blank(g.ps[g.i].q)}</h2></div>`, waitCard()];
@@ -367,7 +422,7 @@ function publicView() {
   if (g.type === 'trivia') {
     const q = g.qs[g.i];
     return [topbar(), `<div class="card q"><h2>${esc(q.q)}</h2><div class="truth">✅ ${esc(q.a[q.c])}</div>${q.f ? `<p class="fact">🤓 ${esc(q.f)}</p>` : ''}</div>`,
-      `<div class="card">${S.players.map(p => { const a = g.ans[p.id];
+      `<div class="card">${gp().map(p => { const a = g.ans[p.id];
         return `<div class="rrow ${a === q.c ? 'ok' : 'no'}">${who(p)}<span>${a === undefined ? '💤 no answer' : a === q.c ? '✅ +100' : '❌ ' + esc(q.a[a])}</span></div>`; }).join('')}</div>`,
       scoresCard(), nextBtn()];
   }
@@ -380,7 +435,7 @@ function publicView() {
         <div class="bf">${f.length ? (o.truth ? '🎯 Found it: ' : '🎣 Fooled: ') + esc(f.join(', ')) + (o.truth ? ' (+100)' : ` (+${50 * f.length} to the fibber)`) : (o.truth ? '😱 Nobody found it!' : '🦗 Fooled nobody')}</div></div>`; }).join('')}</div>`,
       scoresCard(), nextBtn()];
   }
-  const rows = S.players.map(p => [p, g.res[p.id]]).sort((a, b) => (a[1] < 0 || a[1] == null ? 1e9 : a[1]) - (b[1] < 0 || b[1] == null ? 1e9 : b[1]));
+  const rows = gp().map(p => [p, g.res[p.id]]).sort((a, b) => (a[1] < 0 || a[1] == null ? 1e9 : a[1]) - (b[1] < 0 || b[1] == null ? 1e9 : b[1]));
   return [topbar(), `<div class="card"><h3>⚡ Round ${g.i + 1} results</h3>${rows.map(([p, ms]) => `<div class="rrow ${g.pts[p.id] ? 'ok' : 'no'}">${who(p)}<span>${
     ms == null ? '💤' : ms < 0 ? '💥 too early' : ms >= 3000 ? '😴 too slow' : ms + ' ms'} ${g.pts[p.id] ? '+' + g.pts[p.id] : ''}</span></div>`).join('')}</div>`,
     scoresCard(), nextBtn()];
@@ -401,11 +456,12 @@ function boardView() {
 }
 
 function resultsView() {
-  const R = S.result, w = R.w.map(pname);
+  const R = S.result, w = R.w;
   const confetti = Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.23) % 2.5}s;animation-duration:${2.5 + (i % 5) * 0.4}s">${['🎉', '⭐', '🌴', '🐙', '🍍', '🎊'][i % 6]}</i>`).join('');
   return [topbar(), `<div class="card center win"><div class="confetti">${confetti}</div><div class="meta">${GAMES[R.type].icon} ${GAMES[R.type].name}</div>
-    <div class="huge bob">🏆</div><h2>${w.length ? esc(w.join(' & ')) + (w.length > 1 ? ' tie!' : ' wins!') : 'Everybody got zero. Impressive.'}</h2></div>`,
-    `<div class="card">${R.rows.map(([id, s], i) => `<div class="srow"><span class="rk">${['🥇', '🥈', '🥉'][i] || '　'}</span><span class="nm">${esc(pname(id))}</span><b>${s}</b></div>`).join('')}</div>`,
+    <div class="huge bob">🏆</div><h2>${w.length ? esc(w.join(' & ')) + (R.team ? ' win!' : w.length > 1 ? ' tie!' : ' wins!') : 'Everybody got zero. Impressive.'}</h2></div>`,
+    `<div class="card">${R.rows.map(([nm, s], i) => `<div class="srow"><span class="rk">${['🥇', '🥈', '🥉'][i] || '　'}</span><span class="nm">${esc(nm)}</span><b>${s}</b></div>`).join('')}</div>`,
+    R.notes && R.notes.length ? `<div class="card"><h3>🎁 End-of-game bonuses</h3>${R.notes.map(n => `<div class="hist">${esc(n)}</div>`).join('')}</div>` : '',
     weekCard(5), `<div class="card slim">${btn('next', '', 'Back to games 🎮', 'go big')}</div>`];
 }
 
@@ -457,8 +513,10 @@ const H = {
   next: () => send({ t: 'next' }),
   force: () => { if (confirm('Skip players who haven\'t answered yet?')) send({ t: 'force' }); },
   quit: () => { if (confirm('Quit this game? Scores won\'t count.')) send({ t: 'lobby' }); },
+  bots: v => send({ t: 'bots', v: +v }),
   resetBoard: () => { if (confirm('Erase the whole week leaderboard?') && confirm('Really? This cannot be undone!')) send({ t: 'resetBoard' }); },
 };
+Object.assign(H, MH);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
   if (b && !b.disabled && H[b.dataset.do]) { e.preventDefault(); H[b.dataset.do](b.dataset.v); }

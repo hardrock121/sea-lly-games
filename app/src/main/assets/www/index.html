@@ -120,6 +120,34 @@ body.offline::before {
   content: "📡 Lost the host… reconnecting"; position: fixed; left: 0; right: 0; top: 0; z-index: 20; background: var(--coral);
   color: #fff; text-align: center; font-weight: 800; padding: max(6px, env(safe-area-inset-top)) 6px 6px;
 }
+/* strategy games */
+.sec { color: #fff; text-shadow: 0 2px 0 var(--deep); margin: 16px 4px 8px; }
+.g3 { background: linear-gradient(135deg, #3a0ca3, #7209b7); } .g4 { background: linear-gradient(135deg, #f77f00, #fcbf49); }
+.g5 { background: linear-gradient(135deg, #2a9d8f, #80b918); } .g6 { background: linear-gradient(135deg, #14213d, #4361ee); }
+.botbox { display: flex; align-items: center; gap: 10px; } .botbox > div:first-child { flex: 1; } .botbox small { display: block; opacity: .75; font-size: .85rem; }
+.stepper { display: flex; align-items: center; gap: 8px; } .stepper .btn { width: 48px; margin: 0; padding: 0; font-size: 1.5rem; } .stepper b { font-size: 1.5rem; min-width: 20px; text-align: center; }
+.rules summary { font-weight: 800; cursor: pointer; } .rules p { font-size: .95rem; }
+.port h2 { font-size: 1.8rem; } .treasure { font-size: 1.3rem; font-weight: 800; } .carry { color: var(--coral); font-weight: 900; }
+.bid { font-size: 3rem; font-weight: 900; margin: 6px 0; }
+.party { background: var(--sun); border-radius: 12px; padding: 6px; font-weight: 900; margin-bottom: 8px; animation: pulse 1s infinite; }
+.spots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.spot { font: inherit; border: 0; border-radius: 18px; background: #fff; box-shadow: 0 5px 0 rgba(0,0,0,.2); padding: 12px 8px; display: flex; flex-direction: column; align-items: center; color: var(--ink); min-height: 96px; }
+.spot span { font-size: 2.2rem; } .spot b { font-size: 1.05rem; } .spot i { font-style: normal; font-weight: 900; font-size: 1.3rem; color: var(--deep); }
+.spot:last-child { grid-column: span 2; } .spot.raid { background: #2b2d42; color: #fff; } .spot.raid i { color: var(--sun); }
+.spots.mini .spot { min-height: 0; box-shadow: none; background: #e9f6fb; padding: 6px; } .spots.mini span { font-size: 1.5rem; }
+.grid { display: grid; grid-template-columns: 22px repeat(6, 1fr); gap: 4px; margin-bottom: 8px; }
+.gl { display: flex; align-items: center; justify-content: center; font-weight: 800; opacity: .6; font-size: .85rem; }
+.cell { aspect-ratio: 1; border: 0; border-radius: 10px; background: #f4d58d; box-shadow: inset 0 -4px 0 #d9b25f; font: inherit; font-weight: 900; font-size: 1.15rem;
+  display: flex; align-items: center; justify-content: center; padding: 0; color: var(--ink); }
+button.cell:active { transform: scale(.9); }
+.cell.dug { background: #caf0f8; box-shadow: none; } .cell.hit { background: #ffd60a; } .cell.n0 { color: #9bb; } .cell.n1 { color: #118ab2; } .cell.n2 { color: #06a77d; } .cell.n3, .cell.n4 { color: #ef476f; }
+.cell.mine { outline: 3px solid var(--grape); } .cell.sel { background: #ffb3c1; } .cell.tre { background: #ffe066; font-size: .9rem; }
+.news { background: #fff5c2; border-radius: 12px; padding: 8px 10px; margin-top: 8px; font-weight: 700; }
+.role.mut { background: linear-gradient(160deg, #2b2d42, #8d0801); color: #fff; } .role.crew { background: linear-gradient(160deg, #caf0f8, #fffdf6); }
+.notes { background: rgba(255,255,255,.7); color: var(--ink); border-radius: 12px; padding: 8px; font-weight: 700; }
+.night { background: linear-gradient(160deg, #14213d, #3a0ca3); color: #fff; } .day { background: linear-gradient(160deg, #fff3b0, #ffd6a5); }
+.clue { background: #ffe5ec; color: var(--ink); border-radius: 12px; padding: 8px 10px; font-weight: 700; }
+.chat { padding: 6px 0; border-top: 2px dashed #e3eef2; }
 @media (max-width: 360px) { h2 { font-size: 1.25rem; } .ans, .opt { font-size: 1.05rem; } .emojis { grid-template-columns: repeat(6, 1fr); } }
 </style>
 </head>
@@ -127,6 +155,7 @@ body.offline::before {
 <div id="app"></div>
 <script src="qrcode.js"></script>
 <script src="data.js"></script>
+<script src="strategy.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

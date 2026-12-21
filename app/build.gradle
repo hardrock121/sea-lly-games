@@ -7,8 +7,18 @@ android {
         applicationId 'com.family.partygames'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '2.0'
+    }
+    // Fixed key (from the KEYSTORE_B64 Actions secret) so each new APK installs over the last one and keeps the leaderboard.
+    signingConfigs {
+        if (rootProject.file('keys/seally.p12').exists()) debug {
+            storeFile rootProject.file('keys/seally.p12')
+            storeType 'pkcs12'
+            storePassword 'seallygames'
+            keyAlias 'seally'
+            keyPassword 'seallygames'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
