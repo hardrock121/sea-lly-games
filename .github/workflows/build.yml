@@ -34,6 +34,6 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk sea-lly-games.apk
-          gh release create "v1.0.${{ github.run_number }}" sea-lly-games.apk --latest \
-            --title "Sea-lly Games v1.0.${{ github.run_number }}" \
-            --notes "Download sea-lly-games.apk on the Android host phone and install it."
+          gh release create "v3.0.${{ github.run_number }}" sea-lly-games.apk --latest \
+            --title "Sea-lly Games v3.0.${{ github.run_number }}" \
+            --notes "Download sea-lly-games.apk on the Android host phone and install it. Other phones join in Safari or Chrome on the same Wi-Fi (home Wi-Fi or the host hotspot)."

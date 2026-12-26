@@ -32,18 +32,19 @@ function statTable(cols) {
 
 // ---------------- 🏴‍☠️ Port Raiders: sealed-bid auction ----------------
 const CARGO = { fruit: ['🍍', 'Fruit'], gems: ['💎', 'Gems'], maps: ['🗺️', 'Maps'], shells: ['🐚', 'Shells'] };
-const PORTS = ['San Juan', 'Aruba', 'Curaçao', 'St. Thomas', 'Nassau', 'Cozumel', 'Grand Cayman', 'Barbados', 'Antigua', 'St. Maarten', 'Bonaire', 'Jamaica', 'Tortola', 'Key West'];
-const RAID_RULES = rules(`<p>Everyone starts with <b>50 coins</b> for the whole game. Each port has a treasure.</p>
+const PORTS = ['San Juan', 'Aruba', 'Curaçao', 'St. Thomas', 'Nassau', 'Cozumel', 'Grand Cayman', 'Barbados', 'Antigua', 'St. Maarten', 'Bonaire', 'Jamaica', 'Tortola', 'Key West',
+  'St. Lucia', 'Grenada', 'Bermuda', 'Belize', 'Roatán', 'Costa Maya', 'St. Kitts', 'Dominica', 'Martinique', 'Puerto Plata', 'Turks & Caicos', 'Bimini'];
+const RAID_RULES = rules(`<p>Everyone starts with <b>100 coins</b> for the whole 20-port voyage. Each port has a treasure.</p>
   <p>Secretly bid. <b>Highest bid wins</b> the treasure and pays their bid; everyone else keeps their coins.</p>
   <p><b>Tie, or everyone bids 0?</b> The pirates squabble, the treasure sinks, and its points get added to the next port.</p>
   <p>End bonuses: every <b>3 of one cargo +100</b> · <b>all 4 cargo types +150</b> · every leftover coin <b>+2</b>.</p>`);
 MODS.raid = {
-  name: 'Port Raiders', icon: '🏴‍☠️', blurb: 'Secret coin bids for treasure · 10 ports', bots: true,
+  name: 'Port Raiders', icon: '🏴‍☠️', blurb: 'Secret coin bids for treasure · 20 ports', bots: true,
   start(g) {
-    const types = Object.keys(CARGO), vals = shuffle([30, 40, 40, 50, 50, 60, 60, 70, 70, 80, 90, 100]);
-    g.deck = shuffle(shuffle(PORTS).slice(0, 12).map((port, i) => ({ port, type: types[i % 4], val: vals[i] }))).slice(0, 10);
-    Object.assign(g, { n: 10, stage: 'bid', bids: {}, carry: 0, coins: {}, loot: {}, win: null });
-    gp().forEach(p => { g.coins[p.id] = 50; g.loot[p.id] = []; });
+    const types = Object.keys(CARGO), vals = shuffle([30, 30, 40, 40, 40, 50, 50, 50, 60, 60, 60, 70, 70, 70, 80, 80, 90, 90, 100, 120]);
+    g.deck = shuffle(PORTS).slice(0, 20).map((port, i) => ({ port, type: types[i % 4], val: vals[i] }));
+    Object.assign(g, { n: 20, stage: 'bid', bids: {}, carry: 0, coins: {}, loot: {}, win: null });
+    gp().forEach(p => { g.coins[p.id] = 100; g.loot[p.id] = []; });
   },
   needs: g => g.stage === 'bid' ? gp().filter(p => !(p.id in g.bids)) : [],
   act(g, pid, v) {
@@ -118,13 +119,13 @@ Object.assign(MH, {
 const SPOTS = [['🏊', 'Pool'], ['🌭', 'Grill'], ['🛝', 'Waterslide'], ['🎵', 'Stage'], ['☀️', 'Loungers']];
 const LIDO_RULES = rules(`<p>Each round, everyone secretly picks one of 5 deck spots.</p>
   <p><b>Alone</b> on a spot = all its points. <b>Shared</b> = points are split.</p>
-  <p>🏴‍☠️ <b>Pirate card</b> (2 each): raid a spot. If <b>2 or more</b> people camped there, the pirate steals <b>all</b> the points and they get zero. If not, the raid flops and the pirate gets nothing.</p>
-  <p>Rounds 5 and 10 are 🎉 <b>party rounds</b>: double points!</p>`);
+  <p>🏴‍☠️ <b>Pirate card</b> (4 each): raid a spot. If <b>2 or more</b> people camped there, the pirate steals <b>all</b> the points and they get zero. If not, the raid flops and the pirate gets nothing.</p>
+  <p>Rounds 5, 10, 15 and 20 are 🎉 <b>party rounds</b>: double points!</p>`);
 MODS.lido = {
-  name: 'Lido Deck Rush', icon: '🏖️', blurb: 'Grab a deck spot, dodge the crowd · 10 rounds', bots: true,
-  start(g) { Object.assign(g, { n: 10, pir: {} }); gp().forEach(p => { g.pir[p.id] = 2; }); MODS.lido.deal(g); },
+  name: 'Lido Deck Rush', icon: '🏖️', blurb: 'Grab a deck spot, dodge the crowd · 20 rounds', bots: true,
+  start(g) { Object.assign(g, { n: 20, pir: {} }); gp().forEach(p => { g.pir[p.id] = 4; }); MODS.lido.deal(g); },
   deal(g) {
-    g.mult = g.i === 4 || g.i === 9 ? 2 : 1;
+    g.mult = g.i % 5 === 4 ? 2 : 1; // rounds 5, 10, 15, 20
     Object.assign(g, { vals: shuffle([20, 30, 40, 60, 80]).map(v => v * g.mult), stage: 'pick', picks: {}, gain: null, spot: null });
   },
   needs: g => g.stage === 'pick' ? gp().filter(p => !(p.id in g.picks)) : [],

@@ -10,6 +10,7 @@ const ctx = {
   fetch: () => new Promise(() => {}), confirm: () => true, window: { scrollTo() {} },
 };
 vm.createContext(ctx);
+ctx.performance = { now: () => 0 };
 for (const f of ['data.js', 'strategy.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(www, f), 'utf8'), ctx, { filename: f });
 vm.runInContext(`
   render = () => {}; publish = () => {}; saveBoard = () => {};
@@ -43,5 +44,22 @@ for (const [type, humans, bots] of [['raid', 4, 0], ['raid', 2, 3], ['lido', 4, 
     if (r.rows.some(([, sc]) => !Number.isFinite(sc) || sc < 0)) throw new Error(type + ' bad score ' + JSON.stringify(r.rows));
   }
 }
+// Speed Splash: faster correct answers score more; wrong / timed-out answers score 0.
+vm.runInContext(`
+  S = { k: 1, phase: 'lobby', players: [], bots: 0, scores: {}, game: null, board: emptyBoard() };
+  ['fast', 'slow', 'wrong', 'late'].forEach((n, i) => S.players.push({ id: n, name: n, emoji: '🙂', dev: 'd' + i }));
+  apply({ t: 'start', game: 'speed', cat: 'home', k: S.k });
+  if (S.game.qs.length !== 10 || S.game.qs.some(q => q.cat !== 'home')) throw new Error('speed: bad question set');
+  while (S.phase === 'game') {
+    const c = S.game.qs[S.game.i].c;
+    act('fast', { a: c, ms: 1500 }); act('slow', { a: c, ms: 15000 }); act('wrong', { a: (c + 1) % 4, ms: 500 });
+    act('late', { a: -1, ms: 99999 });
+    if (S.game.stage !== 'reveal') throw new Error('speed: did not reveal after all answered');
+    apply({ t: 'next', k: S.k });
+  }
+  const sc = Object.fromEntries(S.result.rows.map(([n, s]) => [n.split(' ')[1], s]));
+  if (!(sc.fast === 9600 && sc.slow === 6300 && sc.wrong === 0 && sc.late === 0)) throw new Error('speed scores ' + JSON.stringify(sc));
+`, ctx);
+console.log('speed ok');
 for (const [t, s] of Object.entries(stats)) console.log(t, s.games, 'games ok · seats', [...s.seats].join('/'), '· best score', s.top, t === 'mutiny' ? `· mutineers won ${s.mutWins}` : '');
 console.log('ALL SIMULATIONS PASSED');

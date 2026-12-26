@@ -17,10 +17,14 @@ const isTruth = (p, t) => [p.a, ...p.alts].some(x => norm(x) === norm(t));
 
 const GAMES = {
   trivia: { name: 'Brain Splash Trivia', icon: '🧠', blurb: '8 questions · pick a category' },
+  speed: { name: 'Speed Splash', icon: '⚡', blurb: 'Race to the right answer · faster = more points' },
   bluff: { name: 'Big Fat Fibs', icon: '🤥', blurb: 'Write fake answers, sniff out the truth' },
   tap: { name: 'Octo-Tap', icon: '🐙', blurb: '5 rounds of lightning reflexes' },
 };
-const ROUNDS = { trivia: 8, bluff: 4, tap: 5 };
+const ROUNDS = { trivia: 8, speed: 10, bluff: 4, tap: 5 };
+const SPEED_MS = 20000; // answer window per question in Speed Splash
+// Kahoot-style: a correct answer is worth 1000 at 0 s, sliding to 500 at the buzzer.
+const speedPts = ms => Math.round((1000 - 500 * Math.min(ms, SPEED_MS) / SPEED_MS) / 10) * 10;
 for (const [k, m] of Object.entries(MODS)) GAMES[k] = { name: m.name, icon: m.icon, blurb: m.blurb, strategy: true };
 const EMOJIS = ['🦄', '🐙', '🦈', '🐢', '🦩', '🍍', '🥥', '🌴', '🦀', '🐬', '🏴‍☠️', '🍕', '🤖', '🦖', '🐸', '🌮'];
 const TAPS = {
@@ -44,7 +48,7 @@ function needs() {
   if (!S || S.phase !== 'game') return [];
   const g = S.game;
   if (MODS[g.type]) return MODS[g.type].needs(g);
-  const done = ({ 'trivia:ask': g.ans, 'bluff:write': g.fakes, 'bluff:pick': g.picks, 'tap:play': g.res })[g.type + ':' + g.stage];
+  const done = ({ 'trivia:ask': g.ans, 'speed:ask': g.ans, 'bluff:write': g.fakes, 'bluff:pick': g.picks, 'tap:play': g.res })[g.type + ':' + g.stage];
   return done ? gp().filter(p => !(p.id in done)) : [];
 }
 
@@ -60,7 +64,11 @@ function apply(a) {
   }
   if (a.t === 'leave') { S.players = pl.filter(p => p.id !== a.pid); if (S.phase === 'game' && !needs().length) advance(true); return; }
   if (a.t === 'bots') { S.bots = Math.max(0, Math.min(3, a.v | 0)); return; }
-  if (a.t === 'resetBoard') { S.board = emptyBoard(); saveBoard(); return; }
+  if (a.t === 'resetBoard') { // new trip/season: archive the champions, then start a fresh leaderboard
+    const B = S.board, top = Object.values(B.p).sort((x, y) => y.pts - x.pts || y.wins - x.wins).slice(0, 3).map(r => [r.emoji + ' ' + r.name, r.pts]);
+    S.board = Object.assign(emptyBoard(), { used: B.used, past: (top.length ? [{ t: Date.now(), name: String(a.name || '').trim().slice(0, 30) || 'Past season', top }] : []).concat(B.past || []).slice(0, 30) });
+    saveBoard(); return;
+  }
   if (a.k !== S.k) return; // stale button press from an earlier screen
   if (a.t === 'start' && S.phase === 'lobby' && GAMES[a.game]) return start(a.game, a.cat);
   if (a.t === 'act' && S.phase === 'game') return act(a.pid, a.v);
@@ -87,7 +95,7 @@ function start(type, cat) {
     S.game = g; S.scores = {}; S.phase = 'game';
     m.start(g); bump(); return;
   }
-  if (type === 'trivia') {
+  if (type === 'trivia' || type === 'speed') {
     if (!TRIVIA[cat] && cat !== 'mix') cat = 'mix';
     const cats = cat === 'mix' ? Object.keys(TRIVIA) : [cat];
     const pool = cats.flatMap(c => TRIVIA[c].qs.map((r, j) => ({ id: c + j, c, r })));
@@ -118,6 +126,7 @@ function act(pid, v) {
   }
   const st = g.type + ':' + g.stage;
   if (st === 'trivia:ask' && !(pid in g.ans)) g.ans[pid] = v | 0;
+  else if (st === 'speed:ask' && !(pid in g.ans) && v) g.ans[pid] = { a: v.a | 0, ms: Math.max(0, Math.min(SPEED_MS, Math.round(Number(v.ms) || SPEED_MS))) };
   else if (st === 'bluff:write' && !(pid in g.fakes)) {
     const t = String(v || '').trim().slice(0, 60);
     if (!t || isTruth(g.ps[g.i], t)) return;
@@ -140,6 +149,11 @@ function advance(force) {
   if (st === 'trivia:ask') {
     const q = g.qs[g.i];
     for (const pid in g.ans) if (g.ans[pid] === q.c) add(pid, 100);
+    g.stage = 'reveal';
+  } else if (st === 'speed:ask') {
+    const q = g.qs[g.i];
+    g.pts = {};
+    for (const [pid, x] of Object.entries(g.ans)) if (x.a === q.c) { g.pts[pid] = speedPts(x.ms); add(pid, g.pts[pid]); }
     g.stage = 'reveal';
   } else if (st === 'bluff:write') {
     const m = new Map();
@@ -169,7 +183,7 @@ function next() {
   }
   if (S.phase !== 'game' || g.stage !== 'reveal') return;
   if (++g.i >= Math.min(g.n, (g.qs || g.ps || g.rs).length)) return endGame();
-  if (g.type === 'trivia') Object.assign(g, { stage: 'ask', ans: {} });
+  if (g.type === 'trivia' || g.type === 'speed') Object.assign(g, { stage: 'ask', ans: {}, pts: null });
   if (g.type === 'bluff') Object.assign(g, { stage: 'write', fakes: {}, opts: null, picks: {} });
   if (g.type === 'tap') Object.assign(g, { stage: 'play', res: {}, pts: null });
   bump();
@@ -294,7 +308,7 @@ function topbar() {
 
 function view() {
   if (!S) return [topbar(), `<div class="card center"><div class="huge bob">🛳️</div><h2>Looking for the host phone…</h2>
-    <p>Make sure this phone is on the host's <b>Hotspot Wi‑Fi</b>.</p></div>`];
+    <p>Make sure this phone is on the <b>same Wi‑Fi</b> as the host phone: your home Wi‑Fi, or the host's Hotspot.</p></div>`];
   if (L.sub === 'board') return boardView();
   if (L.sub === 'role') return roleView();
   if (S.phase === 'lobby') return lobbyView();
@@ -318,10 +332,10 @@ function joinPanel() {
   if (!server) return `<div class="card"><h3>📵 Offline mode</h3><p>Pass & play on this phone only.</p></div>`;
   if (L.hideJoin) return `<div class="card slim">${btn('togglejoin', '', '📲 Show join QR code', 'ghost small')}</div>`;
   if (!L.ips.length) return `<div class="card join"><h3>📲 Join from other phones</h3>
-    <p>No Wi‑Fi found yet. Turn on this phone's <b>Hotspot</b>, then tap ↻.</p>${btn('refreship', '', '↻ Check again', 'ghost small')}</div>`;
+    <p>No Wi‑Fi found yet. Connect this phone to <b>Wi‑Fi</b> (at home) or turn on its <b>Hotspot</b> (on the go), then tap ↻.</p>${btn('refreship', '', '↻ Check again', 'ghost small')}</div>`;
   const ip = L.ips[L.ipIdx % L.ips.length], url = `http://${ip.ip}:${L.port}`;
   return `<div class="card join"><h3>📲 Join from other phones</h3>
-    <ol class="steps"><li>Join this phone's <b>Hotspot Wi‑Fi</b></li><li>Scan with the Camera app</li></ol>
+    <ol class="steps"><li>Get on the <b>same Wi‑Fi</b> as this phone (home Wi‑Fi, or its Hotspot)</li><li>Scan with the Camera app</li></ol>
     <div class="qr">${qrSvg(url)}</div><div class="url">${url}</div>
     <div class="row">${L.ips.length > 1 ? btn('ip', '', `Not working? Try address ${L.ipIdx % L.ips.length + 2 > L.ips.length ? 1 : L.ipIdx % L.ips.length + 2} of ${L.ips.length}`, 'ghost small') : ''}
     ${btn('refreship', '', '↻', 'ghost small')}${btn('togglejoin', '', 'Hide', 'ghost small')}</div></div>`;
@@ -346,9 +360,9 @@ function lobbyView() {
       ${IS_HOST && S.players.length === 1 ? '<p class="tiny">Only one phone? Add everyone here and pass it around!</p>' : ''}</div>`);
   }
   if (mine.length) {
-    if (L.sub === 'trivia') {
-      out.push(`<div class="card"><h3>🧠 Pick a category</h3><div class="cats">${Object.entries(TRIVIA).map(([k, c]) =>
-        btn('cat', k, `<span>${c.icon}</span>${c.name}`, 'cat')).join('')}${btn('cat', 'mix', '<span>🌀</span>Mix it up!', 'cat')}</div>${btn('sub', 'trivia', 'Back', 'ghost small')}</div>`);
+    if (L.sub === 'trivia' || L.sub === 'speed') {
+      out.push(`<div class="card"><h3>${GAMES[L.sub].icon} ${GAMES[L.sub].name}: pick a category</h3><div class="cats">${Object.entries(TRIVIA).map(([k, c]) =>
+        btn('cat', k, `<span>${c.icon}</span>${c.name}`, 'cat')).join('')}${btn('cat', 'mix', '<span>🌀</span>Mix it up!', 'cat')}</div>${btn('sub', L.sub, 'Back', 'ghost small')}</div>`);
     } else {
       const list = strat => `<div class="games">${Object.entries(GAMES).map(([k, g], i) => !g.strategy === !strat ?
         `<button class="game g${i}" data-do="start" data-v="${k}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.blurb}</small></button>` : '').join('')}</div>`;
@@ -376,6 +390,17 @@ function inputView(p) {
     const q = g.qs[g.i];
     return [topbar(), `<div class="card q"><div class="meta">${who(p)} · ${TRIVIA[q.cat].icon} ${TRIVIA[q.cat].name}</div><h2>${esc(q.q)}</h2></div>`,
       `<div class="answers">${q.a.map((a, i) => `<button class="ans c${i}" data-do="ans" data-v="${i}">${esc(a)}</button>`).join('')}</div>`];
+  }
+  if (st === 'speed:ask') {
+    // Timed on this phone (like Octo-Tap), from the moment this player sees the question, so Wi-Fi lag doesn't count.
+    const q = g.qs[g.i], key = S.k + ':' + p.id;
+    if (L.qk !== key) {
+      L.qk = key; L.qt = performance.now();
+      setTimeout(() => { if (L.qk === key && !L.sent[key] && S.k + ':' + p.id === key) sendAct(p.id, { a: -1, ms: SPEED_MS }); }, SPEED_MS + 300);
+    }
+    return [topbar(), `<div class="card q"><div class="meta">${who(p)} · ${TRIVIA[q.cat].icon} ${TRIVIA[q.cat].name}</div><h2>${esc(q.q)}</h2>
+      <div class="timer"><i style="animation-duration:${SPEED_MS}ms"></i></div></div>`,
+      `<div class="answers">${q.a.map((a, i) => `<button class="ans c${i}" data-do="sans" data-v="${i}">${esc(a)}</button>`).join('')}</div>`];
   }
   if (st === 'bluff:write') {
     return [topbar(), `<div class="card q"><div class="meta">${who(p)} · write a FAKE answer</div><h2>${blank(g.ps[g.i].q)}</h2></div>`,
@@ -414,7 +439,7 @@ function waitCard() {
 function publicView() {
   if (MODS[S.game.type]) return MODS[S.game.type].pub(S.game);
   const g = S.game, st = g.type + ':' + g.stage;
-  if (st === 'trivia:ask') { const q = g.qs[g.i]; return [topbar(), `<div class="card q"><div class="meta">${TRIVIA[q.cat].icon} ${TRIVIA[q.cat].name}</div><h2>${esc(q.q)}</h2></div>`, waitCard()]; }
+  if (st === 'trivia:ask' || st === 'speed:ask') { const q = g.qs[g.i]; return [topbar(), `<div class="card q"><div class="meta">${TRIVIA[q.cat].icon} ${TRIVIA[q.cat].name}</div><h2>${esc(q.q)}</h2></div>`, waitCard()]; }
   if (st === 'bluff:write') return [topbar(), `<div class="card q"><div class="meta">Everyone is cooking up fibs… 🍳</div><h2>${blank(g.ps[g.i].q)}</h2></div>`, waitCard()];
   if (st === 'bluff:pick') return [topbar(), `<div class="card q"><div class="meta">Hunting for the truth… 🔍</div><h2>${blank(g.ps[g.i].q)}</h2></div>`, waitCard()];
   if (st === 'tap:play') return [topbar(), `<div class="card center"><div class="huge bob">🐙</div><h2>Round ${g.i + 1}: tapping in progress…</h2></div>`, waitCard()];
@@ -424,6 +449,14 @@ function publicView() {
     return [topbar(), `<div class="card q"><h2>${esc(q.q)}</h2><div class="truth">✅ ${esc(q.a[q.c])}</div>${q.f ? `<p class="fact">🤓 ${esc(q.f)}</p>` : ''}</div>`,
       `<div class="card">${gp().map(p => { const a = g.ans[p.id];
         return `<div class="rrow ${a === q.c ? 'ok' : 'no'}">${who(p)}<span>${a === undefined ? '💤 no answer' : a === q.c ? '✅ +100' : '❌ ' + esc(q.a[a])}</span></div>`; }).join('')}</div>`,
+      scoresCard(), nextBtn()];
+  }
+  if (g.type === 'speed') {
+    const q = g.qs[g.i], sec = ms => (ms / 1000).toFixed(1) + 's';
+    const rows = gp().map(p => [p, g.ans[p.id]]).sort((x, y) => (g.pts[y[0].id] || 0) - (g.pts[x[0].id] || 0));
+    return [topbar(), `<div class="card q"><h2>${esc(q.q)}</h2><div class="truth">✅ ${esc(q.a[q.c])}</div>${q.f ? `<p class="fact">🤓 ${esc(q.f)}</p>` : ''}</div>`,
+      `<div class="card">${rows.map(([p, x]) => `<div class="rrow ${g.pts[p.id] ? 'ok' : 'no'}">${who(p)}<span>${!x ? '💤 no answer' : x.a < 0 ? '⏰ out of time'
+        : x.a === q.c ? `⚡ ${sec(x.ms)} +${g.pts[p.id]}` : '❌ ' + esc(q.a[x.a])}</span></div>`).join('')}</div>`,
       scoresCard(), nextBtn()];
   }
   if (g.type === 'bluff') {
@@ -443,16 +476,19 @@ function publicView() {
 
 function weekCard(limit) {
   const rows = Object.values(S.board.p).sort((a, b) => b.pts - a.pts || b.wins - a.wins).slice(0, limit || 99);
-  if (!rows.length) return `<div class="card center"><h3>🏆 Week Leaderboard</h3><p>No games yet. Go win something!</p></div>`;
-  return `<div class="card"><h3>🏆 Week Leaderboard</h3><table class="lb"><tr><th></th><th>Player</th><th>Pts</th><th>Wins</th><th>Games</th></tr>
+  if (!rows.length) return `<div class="card center"><h3>🏆 Leaderboard</h3><p>No games yet. Go win something!</p></div>`;
+  return `<div class="card"><h3>🏆 Leaderboard</h3><table class="lb"><tr><th></th><th>Player</th><th>Pts</th><th>Wins</th><th>Games</th></tr>
     ${rows.map((r, i) => `<tr><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${esc(r.emoji)} ${esc(r.name)}</td><td><b>${r.pts}</b></td><td>${r.wins}</td><td>${r.games}</td></tr>`).join('')}</table></div>`;
 }
 function boardView() {
-  const fmt = t => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const fmt = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const past = S.board.past || [];
   const hist = S.board.h.slice(0, 15);
   return [topbar(), weekCard(), hist.length ? `<div class="card"><h3>📜 Recent games</h3>${hist.map(h => `<div class="hist"><small>${fmt(h.t)}</small>
     ${GAMES[h.g].icon} ${GAMES[h.g].name}${h.cat && TRIVIA[h.cat] ? ' · ' + TRIVIA[h.cat].name : ''}<br>🏆 ${esc(h.w.join(' & ') || 'nobody')}</div>`).join('')}</div>` : '',
-    `<div class="card slim">${btn('sub', 'board', '⬅️ Back', 'go')}${IS_HOST ? btn('resetBoard', '', 'Reset the week', 'ghost small') : ''}</div>`];
+    past.length ? `<div class="card"><h3>🏛️ Hall of Fame</h3>${past.map(x => `<div class="hist"><small>${new Date(x.t).toLocaleDateString([], { month: 'short', year: 'numeric' })}</small>
+      <b>${esc(x.name)}</b><br>${x.top.map(([n, pts], i) => `${['🥇', '🥈', '🥉'][i]} ${esc(n)} (${pts})`).join(' · ')}</div>`).join('')}</div>` : '',
+    `<div class="card slim">${btn('sub', 'board', '⬅️ Back', 'go')}${IS_HOST ? btn('resetBoard', '', '🧳 New trip / new season', 'ghost small') : ''}</div>`];
 }
 
 function resultsView() {
@@ -498,10 +534,11 @@ const H = {
     setTimeout(render, 5100);
   },
   kick: v => { const p = S.players.find(p => p.id === v); if (p && confirm(`Remove ${p.name}?`)) send({ t: 'leave', pid: v }); },
-  start: v => { if (v === 'trivia') return H.sub('trivia'); send({ t: 'start', game: v }); },
-  cat: v => { L.sub = null; send({ t: 'start', game: 'trivia', cat: v }); },
+  start: v => { if (v === 'trivia' || v === 'speed') return H.sub(v); send({ t: 'start', game: v }); },
+  cat: v => { const game = L.sub; L.sub = null; send({ t: 'start', game, cat: v }); },
   pass: v => { L.passOk = S.k + ':' + v; render(); window.scrollTo(0, 0); },
   ans: v => sendAct(L.cur, +v),
+  sans: v => { if (L.qk === S.k + ':' + L.cur) sendAct(L.cur, { a: +v, ms: performance.now() - L.qt }); },
   pick: v => sendAct(L.cur, +v),
   fib: () => {
     const i = $('#fib'), t = i.value.trim(), err = $('#err');
@@ -514,7 +551,10 @@ const H = {
   force: () => { if (confirm('Skip players who haven\'t answered yet?')) send({ t: 'force' }); },
   quit: () => { if (confirm('Quit this game? Scores won\'t count.')) send({ t: 'lobby' }); },
   bots: v => send({ t: 'bots', v: +v }),
-  resetBoard: () => { if (confirm('Erase the whole week leaderboard?') && confirm('Really? This cannot be undone!')) send({ t: 'resetBoard' }); },
+  resetBoard: () => {
+    const name = prompt('Start a fresh leaderboard? The top 3 move to the Hall of Fame.\n\nName the season that just ended (like "Cruise 2026"):');
+    if (name !== null) send({ t: 'resetBoard', name });
+  },
 };
 Object.assign(H, MH);
 document.addEventListener('click', e => {
