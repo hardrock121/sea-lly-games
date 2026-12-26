@@ -91,7 +91,7 @@ function start(type, cat) {
   const m = MODS[type];
   if (m) {
     const humans = S.players.length, nb = m.fill ? Math.min(8, Math.max(humans + (S.bots || 0), m.fill)) - humans : m.bots ? S.bots || 0 : 0;
-    Object.assign(g, { seats: S.players.map(p => p.id), bots: makeBots(Math.max(0, nb)) });
+    Object.assign(g, { seats: S.players.map(p => p.id), bots: makeBots(Math.max(0, nb)), cat: cat || '' });
     S.game = g; S.scores = {}; S.phase = 'game';
     m.start(g); bump(); return;
   }
@@ -363,6 +363,9 @@ function lobbyView() {
     if (L.sub === 'trivia' || L.sub === 'speed') {
       out.push(`<div class="card"><h3>${GAMES[L.sub].icon} ${GAMES[L.sub].name}: pick a category</h3><div class="cats">${Object.entries(TRIVIA).map(([k, c]) =>
         btn('cat', k, `<span>${c.icon}</span>${c.name}`, 'cat')).join('')}${btn('cat', 'mix', '<span>🌀</span>Mix it up!', 'cat')}</div>${btn('sub', L.sub, 'Back', 'ghost small')}</div>`);
+    } else if (L.sub === 'hunt') {
+      out.push(`<div class="card"><h3>🗺️ Treasure Hunt: pick an island</h3><div class="cats">${Object.entries(HUNT_LVL).map(([k, v]) =>
+        btn('cat', k, `<span>${v.icon}</span>${v.name}<small>${v.w}×${v.w} · ${v.t} treasures each</small>`, 'cat')).join('')}</div>${btn('sub', 'hunt', 'Back', 'ghost small')}</div>`);
     } else {
       const list = strat => `<div class="games">${Object.entries(GAMES).map(([k, g], i) => !g.strategy === !strat ?
         `<button class="game g${i}" data-do="start" data-v="${k}"><span class="gi">${g.icon}</span><b>${g.name}</b><small>${g.blurb}</small></button>` : '').join('')}</div>`;
@@ -485,7 +488,7 @@ function boardView() {
   const past = S.board.past || [];
   const hist = S.board.h.slice(0, 15);
   return [topbar(), weekCard(), hist.length ? `<div class="card"><h3>📜 Recent games</h3>${hist.map(h => `<div class="hist"><small>${fmt(h.t)}</small>
-    ${GAMES[h.g].icon} ${GAMES[h.g].name}${h.cat && TRIVIA[h.cat] ? ' · ' + TRIVIA[h.cat].name : ''}<br>🏆 ${esc(h.w.join(' & ') || 'nobody')}</div>`).join('')}</div>` : '',
+    ${GAMES[h.g].icon} ${GAMES[h.g].name}${h.cat && TRIVIA[h.cat] ? ' · ' + TRIVIA[h.cat].name : h.g === 'hunt' && HUNT_LVL[h.cat] ? ' · ' + HUNT_LVL[h.cat].name : ''}<br>🏆 ${esc(h.w.join(' & ') || 'nobody')}</div>`).join('')}</div>` : '',
     past.length ? `<div class="card"><h3>🏛️ Hall of Fame</h3>${past.map(x => `<div class="hist"><small>${new Date(x.t).toLocaleDateString([], { month: 'short', year: 'numeric' })}</small>
       <b>${esc(x.name)}</b><br>${x.top.map(([n, pts], i) => `${['🥇', '🥈', '🥉'][i]} ${esc(n)} (${pts})`).join(' · ')}</div>`).join('')}</div>` : '',
     `<div class="card slim">${btn('sub', 'board', '⬅️ Back', 'go')}${IS_HOST ? btn('resetBoard', '', '🧳 New trip / new season', 'ghost small') : ''}</div>`];
@@ -520,7 +523,7 @@ function render() {
 function sendAct(pid, v) { L.sent[S.k + ':' + pid] = Date.now(); send({ t: 'act', pid, v }); render(); }
 
 const H = {
-  sub: v => { L.sub = L.sub === v ? null : v; render(); window.scrollTo(0, 0); },
+  sub: v => { L.sub = L.sub === v ? null : v; render(); const pk = L.sub && $('.cats'); if (pk) pk.scrollIntoView({ block: 'center' }); else window.scrollTo(0, 0); },
   emo: v => { L.emo = v; render(); },
   togglejoin: () => { L.hideJoin = !L.hideJoin; render(); },
   ip: () => { L.ipIdx++; render(); },
@@ -534,7 +537,7 @@ const H = {
     setTimeout(render, 5100);
   },
   kick: v => { const p = S.players.find(p => p.id === v); if (p && confirm(`Remove ${p.name}?`)) send({ t: 'leave', pid: v }); },
-  start: v => { if (v === 'trivia' || v === 'speed') return H.sub(v); send({ t: 'start', game: v }); },
+  start: v => { if (v === 'trivia' || v === 'speed' || v === 'hunt') return H.sub(v); send({ t: 'start', game: v }); },
   cat: v => { const game = L.sub; L.sub = null; send({ t: 'start', game, cat: v }); },
   pass: v => { L.passOk = S.k + ':' + v; render(); window.scrollTo(0, 0); },
   ans: v => sendAct(L.cur, +v),

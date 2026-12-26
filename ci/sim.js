@@ -14,10 +14,11 @@ ctx.performance = { now: () => 0 };
 for (const f of ['data.js', 'strategy.js', 'app.js']) vm.runInContext(fs.readFileSync(path.join(www, f), 'utf8'), ctx, { filename: f });
 vm.runInContext(`
   render = () => {}; publish = () => {}; saveBoard = () => {};
-  function simulate(type, humans, bots) {
+  function simulate(type, humans, bots, cat) {
     S = { k: 1, phase: 'lobby', players: [], bots, scores: {}, game: null, board: emptyBoard() };
     for (let i = 0; i < humans; i++) S.players.push({ id: 'h' + i, name: 'H' + i, emoji: '🙂', dev: 'd' + i });
-    apply({ t: 'start', game: type, k: S.k });
+    apply({ t: 'start', game: type, cat, k: S.k });
+    if (type === 'hunt' && S.game.w !== ({ medium: 8, hard: 10 }[cat] || 6)) throw new Error('hunt: wrong island size for ' + cat);
     if (S.phase !== 'game') throw new Error(type + ' did not start');
     const seats = gp().length;
     for (let steps = 0; steps < 2000; steps++) {
@@ -32,9 +33,9 @@ vm.runInContext(`
   }
 `, ctx);
 const stats = {};
-for (const [type, humans, bots] of [['raid', 4, 0], ['raid', 2, 3], ['lido', 4, 1], ['lido', 1, 1], ['hunt', 4, 1], ['hunt', 2, 0], ['mutiny', 4, 0], ['mutiny', 1, 0], ['mutiny', 4, 3]]) {
+for (const [type, humans, bots, cat] of [['hunt', 3, 1, 'medium'], ['hunt', 2, 2, 'hard'], ['hunt', 1, 1, 'hard'], ['raid', 4, 0], ['raid', 2, 3], ['lido', 4, 1], ['lido', 1, 1], ['hunt', 4, 1], ['hunt', 2, 0], ['mutiny', 4, 0], ['mutiny', 1, 0], ['mutiny', 4, 3]]) {
   for (let i = 0; i < 200; i++) {
-    const r = ctx.simulate(type, humans, bots);
+    const r = ctx.simulate(type, humans, bots, cat);
     const s = (stats[type] = stats[type] || { games: 0, seats: new Set(), top: 0, mutWins: 0 });
     s.games++; s.seats.add(r.seats); s.top = Math.max(s.top, r.rows[0][1]);
     if (type === 'mutiny') {

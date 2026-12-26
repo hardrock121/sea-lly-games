@@ -198,25 +198,31 @@ Object.assign(MH, {
 });
 
 // ---------------- 🗺️ Treasure Hunt: hide, then dig with clues ----------------
-const COLS = 'ABCDEF';
-const cname = c => COLS[c % 6] + (Math.floor(c / 6) + 1);
-const nbrs = c => {
-  const r = Math.floor(c / 6), k = c % 6, out = [];
+const COLS = 'ABCDEFGHIJ';
+// Bigger islands = harder: more squares to search, a few more treasures and digs to keep it fair.
+const HUNT_LVL = {
+  easy: { name: 'Easy', icon: '🏝️', w: 6, t: 3, digs: 24, min: 5 },
+  medium: { name: 'Medium', icon: '🌴', w: 8, t: 4, digs: 32, min: 7 },
+  hard: { name: 'Hard', icon: '🌋', w: 10, t: 5, digs: 44, min: 9 },
+};
+const cname = (c, w) => COLS[c % w] + (Math.floor(c / w) + 1);
+const nbrs = (c, w) => {
+  const r = Math.floor(c / w), k = c % w, out = [];
   for (let dr = -1; dr <= 1; dr++) for (let dk = -1; dk <= 1; dk++) {
     const rr = r + dr, kk = k + dk;
-    if ((dr || dk) && rr >= 0 && rr < 6 && kk >= 0 && kk < 6) out.push(rr * 6 + kk);
+    if ((dr || dk) && rr >= 0 && rr < w && kk >= 0 && kk < w) out.push(rr * w + kk);
   }
   return out;
 };
-const HUNT_RULES = rules(`<p>Everyone secretly buries <b>3 treasures</b> on the island.</p>
+const huntRules = g => rules(`<p>Everyone secretly buries <b>${g.t} treasures</b> on a ${g.w}×${g.w} island.</p>
   <p>Then take turns digging one square. Find someone else's treasure: <b>+100</b>.</p>
   <p>Miss, and the square shows a <b>clue number</b>: how many still-buried treasures (anyone's, yours included) are in the 8 squares around it.</p>
   <p>When the digs run out, every treasure of yours nobody found is worth <b>+50</b>.</p>`);
 MODS.hunt = {
-  name: 'Treasure Hunt', icon: '🗺️', blurb: 'Bury 3 treasures, dig with clues', bots: true,
+  name: 'Treasure Hunt', icon: '🗺️', blurb: 'Bury treasure, dig with clues · Easy, Medium or Hard', bots: true,
   start(g) {
-    const ids = gp().map(p => p.id), per = Math.max(5, Math.ceil(24 / ids.length));
-    Object.assign(g, { stage: 'hide', hide: {}, dug: {}, found: {}, order: shuffle(ids), last: null, per, n: per * ids.length });
+    const ok = Object.keys(HUNT_LVL).includes(g.cat), L0 = HUNT_LVL[ok ? g.cat : 'easy'], ids = gp().map(p => p.id), per = Math.max(L0.min, Math.ceil(L0.digs / ids.length));
+    Object.assign(g, { cat: ok ? g.cat : 'easy', w: L0.w, t: L0.t, stage: 'hide', hide: {}, dug: {}, found: {}, order: shuffle(ids), last: null, per, n: per * ids.length });
   },
   turn(g) { const ids = gp().map(p => p.id), ord = g.order.filter(id => ids.includes(id)); return ord.length ? ord[g.i % ord.length] : null; },
   unfound: g => Object.keys(g.hide).flatMap(o => g.hide[o].filter(c => !g.found[o + ':' + c]).map(c => [o, c])),
@@ -229,16 +235,16 @@ MODS.hunt = {
     const M = MODS.hunt;
     if (g.stage === 'hide') {
       if (pid in g.hide || !Array.isArray(v)) return false;
-      const c = [...new Set(v.map(x => x | 0))].filter(x => x >= 0 && x < 36);
-      if (c.length !== 3) return false;
+      const c = [...new Set(v.map(x => x | 0))].filter(x => x >= 0 && x < g.w * g.w);
+      if (c.length !== g.t) return false;
       g.hide[pid] = c; return true;
     }
     if (g.stage !== 'dig' || M.turn(g) !== pid) return false;
     const c = v | 0;
-    if (c < 0 || c >= 36 || g.dug[c] || (g.hide[pid] || []).includes(c)) return false;
+    if (c < 0 || c >= g.w * g.w || g.dug[c] || (g.hide[pid] || []).includes(c)) return false;
     const found = Object.keys(g.hide).filter(o => o !== pid && g.hide[o].includes(c) && !g.found[o + ':' + c]);
     found.forEach(o => { g.found[o + ':' + c] = pid; addScore(pid, 100); });
-    const ns = nbrs(c), clue = M.unfound(g).filter(([, x]) => ns.includes(x)).length;
+    const ns = nbrs(c, g.w), clue = M.unfound(g).filter(([, x]) => ns.includes(x)).length;
     g.dug[c] = { by: pid, clue, found, n: g.i };
     g.last = { pid, c, found, clue };
     if (++g.i >= g.n || !M.unfound(g).length) g.stage = 'reveal';
@@ -260,37 +266,38 @@ MODS.hunt = {
   bot(g, p) {
     if (g.stage === 'hide') {
       const cells = [];
-      for (let tries = 0; cells.length < 3; tries++) {
-        const c = Math.random() * 36 | 0;
-        if (!cells.includes(c) && (tries > 50 || !cells.some(x => nbrs(x).includes(c)))) cells.push(c);
+      for (let tries = 0; cells.length < g.t; tries++) {
+        const c = Math.random() * g.w * g.w | 0;
+        if (!cells.includes(c) && (tries > 50 || !cells.some(x => nbrs(x, g.w).includes(c)))) cells.push(c);
       }
       return cells;
     }
     // Use only public clues plus our own hiding spots: remaining = clue − treasures found nearby since − our own still-buried ones.
-    const mine = g.hide[p.id] || [], cand = [...Array(36).keys()].filter(c => !g.dug[c] && !mine.includes(c));
+    const mine = g.hide[p.id] || [], cand = [...Array(g.w * g.w).keys()].filter(c => !g.dug[c] && !mine.includes(c));
     let best = cand[0], bs = -1e9;
     for (const c of cand) {
       let s = 0.25 + rnd(0, 0.3);
-      for (const d of nbrs(c)) {
+      for (const d of nbrs(c, g.w)) {
         const D = g.dug[d];
         if (!D || D.found.length) continue;
-        const later = nbrs(d).reduce((n, x) => n + (g.dug[x] && g.dug[x].n > D.n ? g.dug[x].found.length : 0), 0);
-        const own = nbrs(d).filter(x => mine.includes(x) && !g.dug[x]).length;
-        const k = D.clue - later - own, open = nbrs(d).filter(x => !g.dug[x] && !mine.includes(x)).length;
+        const later = nbrs(d, g.w).reduce((n, x) => n + (g.dug[x] && g.dug[x].n > D.n ? g.dug[x].found.length : 0), 0);
+        const own = nbrs(d, g.w).filter(x => mine.includes(x) && !g.dug[x]).length;
+        const k = D.clue - later - own, open = nbrs(d, g.w).filter(x => !g.dug[x] && !mine.includes(x)).length;
         s += k <= 0 ? -5 : k / Math.max(1, open);
       }
       if (s > bs) { bs = s; best = c; }
     }
     return best;
   },
-  prog: g => g.stage === 'hide' ? '🗺️ hiding' : `⛏️ ${Math.min(g.i + 1, g.n)}/${g.n}`,
+  prog: g => g.stage === 'hide' ? `${HUNT_LVL[g.cat].icon} hiding` : `⛏️ ${Math.min(g.i + 1, g.n)}/${g.n}`,
   grid(g, { me = null, sel = [], doo = null, all = false } = {}) {
     const mine = me ? g.hide[me] || [] : [];
-    let h = '<div class="grid"><span></span>' + [...COLS].map(c => `<span class="gl">${c}</span>`).join('');
-    for (let r = 0; r < 6; r++) {
+    const w = g.w;
+    let h = `<div class="grid w${w}" style="grid-template-columns:22px repeat(${w},1fr)"><span></span>` + [...COLS.slice(0, w)].map(c => `<span class="gl">${c}</span>`).join('');
+    for (let r = 0; r < w; r++) {
       h += `<span class="gl">${r + 1}</span>`;
-      for (let k = 0; k < 6; k++) {
-        const c = r * 6 + k, d = g.dug[c];
+      for (let k = 0; k < w; k++) {
+        const c = r * w + k, d = g.dug[c];
         let cls = 'cell', txt = '';
         if (d) { cls += d.found.length ? ' dug hit' : ' dug n' + Math.min(d.clue, 4); txt = d.found.length ? '💰' : String(d.clue); }
         if (all) {
@@ -308,7 +315,7 @@ MODS.hunt = {
     const l = g.last;
     if (!l) return '';
     if (l.skip) return `<div class="news">⏩ ${esc(pname(l.skip))} skipped a turn.</div>`;
-    return `<div class="news">${esc(pname(l.pid))} dug <b>${cname(l.c)}</b>: ${l.found.length
+    return `<div class="news">${esc(pname(l.pid))} dug <b>${cname(l.c, g.w)}</b>: ${l.found.length
       ? `💰 found ${esc(l.found.map(pname).join(' & '))}'s treasure! <b>+${100 * l.found.length}</b>` : `nothing… clue <b>${l.clue}</b>`}</div>`;
   },
   table(g) {
@@ -319,24 +326,24 @@ MODS.hunt = {
     const M = MODS.hunt;
     if (g.stage === 'hide') {
       const sel = keyed('hideSel', p.id, []);
-      return [topbar(), `<div class="card"><div class="meta">${who(p)} · secret!</div><h2>Bury 3 treasures 💎</h2><p class="tiny">Tap 3 squares. Spread out or cluster up, your call.</p></div>`,
-        `<div class="card">${M.grid(g, { sel, doo: 'hidecell' })}${btn('hidego', '', `Bury them! (${sel.length}/3)`, sel.length === 3 ? 'go big' : 'ghost big')}</div>`, HUNT_RULES];
+      return [topbar(), `<div class="card"><div class="meta">${who(p)} · secret! · ${HUNT_LVL[g.cat].icon} ${HUNT_LVL[g.cat].name}</div><h2>Bury ${g.t} treasures 💎</h2><p class="tiny">Tap ${g.t} squares. Spread out or cluster up, your call.</p></div>`,
+        `<div class="card">${M.grid(g, { sel, doo: 'hidecell' })}${btn('hidego', '', `Bury them! (${sel.length}/${g.t})`, sel.length === g.t ? 'go big' : 'ghost big')}</div>`, huntRules(g)];
     }
     return [topbar(), `<div class="card"><div class="meta">${who(p)} · your treasures are 💎</div><h2>Your turn to dig! ⛏️</h2>${M.lastLine(g)}</div>`,
-      `<div class="card">${M.grid(g, { me: p.id, doo: 'dig' })}</div>`, M.table(g), HUNT_RULES];
+      `<div class="card">${M.grid(g, { me: p.id, doo: 'dig' })}</div>`, M.table(g), huntRules(g)];
   },
   pub(g) {
     const M = MODS.hunt;
-    if (g.stage === 'hide') return [topbar(), `<div class="card center"><div class="huge bob">🏝️</div><h2>Everyone is burying treasure… 🤫</h2></div>`, waitCard(), HUNT_RULES];
+    if (g.stage === 'hide') return [topbar(), `<div class="card center"><div class="huge bob">🏝️</div><h2>Everyone is burying treasure… 🤫</h2></div>`, waitCard(), huntRules(g)];
     if (g.stage === 'dig') return [topbar(), `<div class="card"><h2>⛏️ ${esc(pname(M.turn(g)))} is digging…</h2>${M.lastLine(g)}</div>`,
-      `<div class="card">${M.grid(g)}</div>`, M.table(g), `<div class="card slim">${btn('force', '', 'Skip this turn ⏩', 'ghost small')}</div>`, HUNT_RULES];
+      `<div class="card">${M.grid(g)}</div>`, M.table(g), `<div class="card slim">${btn('force', '', 'Skip this turn ⏩', 'ghost small')}</div>`, huntRules(g)];
     return [topbar(), `<div class="card center"><h2>🏝️ All treasure revealed!</h2>${M.lastLine(g)}<p class="tiny">Emoji = never found (+50 to its owner) · 💰 = dug up</p></div>`,
       `<div class="card">${M.grid(g, { all: true })}</div>`, M.table(g), nb('Final results 🏆')];
   },
 };
 Object.assign(MH, {
-  hidecell: v => { const c = Number(v), s = L.hideSel, i = s.indexOf(c); if (i >= 0) s.splice(i, 1); else if (s.length < 3) s.push(c); render(); },
-  hidego: () => { if (L.hideSel.length === 3) sendAct(L.cur, L.hideSel.slice()); },
+  hidecell: v => { const c = Number(v), s = L.hideSel, i = s.indexOf(c); if (i >= 0) s.splice(i, 1); else if (s.length < S.game.t) s.push(c); render(); },
+  hidego: () => { if (L.hideSel.length === S.game.t) sendAct(L.cur, L.hideSel.slice()); },
   dig: v => sendAct(L.cur, Number(v)),
 });
 

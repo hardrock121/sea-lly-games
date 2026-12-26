@@ -9,7 +9,7 @@ Offline party games for family game night at home, road trips and cruises. One A
 - ♟️ Strategy games (8–10 min), with optional 🤖 robot crewmates to fill seats:
   - 🏴‍☠️ **Port Raiders**: secret coin bids for port treasure, set bonuses, 100 coins for 20 ports
   - 🏖️ **Lido Deck Rush**: pick a deck spot, crowds split points, 4 pirate cards raid crowded spots, 20 rounds
-  - 🗺️ **Treasure Hunt**: bury 3 treasures on a 6×6 island, dig with clue numbers
+  - 🗺️ **Treasure Hunt**: bury treasures and dig with clue numbers. Easy 6×6 (3 each), Medium 8×8 (4 each), Hard 10×10 (5 each)
   - 🌙 **Midnight Mutiny**: secret-role deduction (mutineers, lookout, doctor, passengers); robots fill to 7 seats
 - 🏆 Leaderboard saved on the host phone; **🧳 New trip / new season** moves the top 3 into a Hall of Fame and starts fresh
 - 📱 Pass & play: add several players to one phone and it tells you who to pass to
