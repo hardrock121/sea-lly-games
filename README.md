@@ -2,7 +2,7 @@
 
 Offline party games for family game night at home, road trips and cruises. One Android phone hosts; other phones join in Safari/Chrome on the same Wi‑Fi (home Wi‑Fi, or the host's hotspot when you're away). No internet needed.
 
-- 🧠 **Brain Splash Trivia** — Cruise & Caribbean, Pokémon facts, Columbus Ohio, Movies, Fun & Random, Home Sweet Home, Road Trip
+- 🧠 **Brain Splash Trivia** — Cruise & Caribbean, Pokémon facts, Columbus Ohio, Movies, Fun & Random, Countries of the World, Home Sweet Home, Road Trip
 - ⚡ **Speed Splash** — Kahoot-style: everyone answers on their own phone, faster correct taps score more (1000 → 500 pts over 20 s, timed on each phone)
 - 🤥 **Big Fat Fibs** — write a fake answer, find the real one
 - 🐙 **Octo-Tap** — reaction test (timed on each phone, so Wi‑Fi lag doesn't matter)
