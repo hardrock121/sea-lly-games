@@ -1,0 +1,7 @@
+{
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "app/src/main/assets/www",
+  "rewrites": [{ "source": "/api/:p", "destination": "/api/relay?p=:p" }],
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
+}
