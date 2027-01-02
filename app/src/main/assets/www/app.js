@@ -8,6 +8,13 @@ const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+// Online (https, hosted on Vercel): every call carries a room code so many families can play at once.
+// The Android app's local server is plain http and ignores it.
+const ONLINE = location.protocol === 'https:';
+const ROOM = (new URLSearchParams(location.search).get('r') || (IS_HOST ? ls.get('room') || (() => {
+  const r = Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join(''); ls.set('room', r); return r;
+})() : '')).toUpperCase();
+const api = (p, o) => fetch('/api/' + p + (p.includes('?') ? '&' : '?') + 'r=' + ROOM, { cache: 'no-store', ...o });
 const DEV = IS_HOST ? 'host' : (ls.get('dev') || (() => { const d = rid(); ls.set('dev', d); return d; })());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -212,7 +219,7 @@ function endGame() {
 // ---------------- networking ----------------
 function saveBoard() {
   ls.set('board', S.board);
-  if (server) fetch('/api/board', { method: 'POST', body: JSON.stringify(S.board) }).catch(() => {});
+  if (server) api('board', { method: 'POST', body: JSON.stringify(S.board) }).catch(() => {});
 }
 let pubBusy = false, pubDirty = false;
 // Robots move on the host after a short pause so people can follow along.
@@ -241,12 +248,12 @@ async function publish() {
   pubBusy = true; // one POST at a time so an older state never overwrites a newer one
   while (pubDirty) {
     pubDirty = false;
-    try { await fetch('/api/state', { method: 'POST', body: JSON.stringify(S) }); } catch { pubDirty = true; await sleep(500); }
+    try { await api('state', { method: 'POST', body: JSON.stringify(S) }); } catch { pubDirty = true; await sleep(500); }
   }
   pubBusy = false;
 }
 async function postAction(body, tries = 6) {
-  try { const r = await fetch('/api/action', { method: 'POST', body }); if (!r.ok) throw 0; }
+  try { const r = await api('action', { method: 'POST', body }); if (!r.ok) throw 0; }
   catch { if (tries > 1) { await sleep(600); return postAction(body, tries - 1); } }
 }
 function send(a) {
@@ -255,41 +262,42 @@ function send(a) {
   if (IS_HOST) { apply(a); publish(); } else postAction(JSON.stringify(a));
 }
 async function loadInfo() {
-  try { const j = await (await fetch('/api/info', { cache: 'no-store' })).json(); L.ips = j.ips || []; L.port = j.port; return true; } catch { return false; }
+  try { const j = await (await api('info')).json(); L.ips = j.ips || []; L.port = j.port; return true; } catch { return false; }
 }
 async function hostBoot() {
   server = await loadInfo();
   let board = null;
-  if (server) try { board = await (await fetch('/api/board', { cache: 'no-store' })).json(); } catch {}
+  if (server) try { board = await (await api('board')).json(); } catch {}
   board = board || ls.get('board', null) || emptyBoard();
   board.used = board.used || [];
   const prev = ls.get('hostState', null);
   S = { k: ((prev && prev.k) || 0) + 1, phase: 'lobby', players: (prev && prev.players) || [], bots: (prev && prev.bots) || 0, scores: {}, game: null, board };
-  if (server) await fetch('/api/reset', { method: 'POST' }).catch(() => {});
+  if (server) await api('reset', { method: 'POST' }).catch(() => {});
   publish();
   if (!server) return;
   let after = 0, tick = 0;
   for (;;) {
     try {
-      const j = await (await fetch('/api/actions?after=' + after, { cache: 'no-store' })).json();
+      const j = await (await api('actions?after=' + after)).json();
       for (const raw of j.items) { try { apply(JSON.parse(raw)); } catch (e) { console.warn('bad action', e); } }
       after = j.last;
       if (j.items.length) publish();
     } catch {}
     if (++tick % 12 === 0 && S.phase === 'lobby' && await loadInfo()) render(); // hotspot may be switched on later
-    await sleep(250);
+    await sleep(ONLINE ? 500 : 250); // online polls cost Redis commands
   }
 }
 async function clientBoot() {
   render();
+  if (ONLINE && !ROOM) return; // the view asks for a room code
   for (;;) {
     try {
-      const j = await (await fetch('/api/state?v=' + ver, { cache: 'no-store' })).json();
+      const j = await (await api('state?v=' + ver)).json();
       if ('s' in j) { S = j.s; ver = j.v; }
       L.online = true;
     } catch { L.online = false; }
     render();
-    await sleep(500);
+    await sleep(ONLINE ? 800 : 500);
   }
 }
 
@@ -307,6 +315,11 @@ function topbar() {
 }
 
 function view() {
+  if (!S && ONLINE) return [topbar(), ROOM ? `<div class="card center"><div class="huge bob">🛳️</div><h2>Waiting for room ${esc(ROOM)}…</h2>
+    <p>Ask the host for the room code if this doesn't connect.</p>${btn('room', '', 'Change room code', 'ghost small')}</div>`
+    : `<div class="card"><h3>Enter the room code</h3><p>It's on the host's screen.</p>
+    <input id="rm" maxlength="8" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" enterkeyhint="go">${btn('room', '', 'Join room 🚀', 'go')}</div>`,
+    `<div class="card slim center"><a class="btn ghost small" href="/?host=1">🛳️ Host a new game on this phone</a></div>`];
   if (!S) return [topbar(), `<div class="card center"><div class="huge bob">🛳️</div><h2>Looking for the host phone…</h2>
     <p>Make sure this phone is on the <b>same Wi‑Fi</b> as the host phone: your home Wi‑Fi, or the host's Hotspot.</p></div>`];
   if (L.sub === 'board') return boardView();
@@ -331,6 +344,13 @@ function qrSvg(text) {
 function joinPanel() {
   if (!server) return `<div class="card"><h3>📵 Offline mode</h3><p>Pass & play on this phone only.</p></div>`;
   if (L.hideJoin) return `<div class="card slim">${btn('togglejoin', '', '📲 Show join QR code', 'ghost small')}</div>`;
+  if (ONLINE) {
+    const url = `${location.origin}/?r=${ROOM}`;
+    return `<div class="card join"><h3>📲 Join from any phone</h3>
+    <ol class="steps"><li>Any phone with internet (Wi‑Fi or cellular)</li><li>Scan with the Camera app, or go to <b>${esc(location.host)}</b> and type the code</li></ol>
+    <div class="qr">${qrSvg(url)}</div><div class="url">Room code: ${esc(ROOM)}</div>
+    <div class="row">${btn('togglejoin', '', 'Hide', 'ghost small')}</div></div>`;
+  }
   if (!L.ips.length) return `<div class="card join"><h3>📲 Join from other phones</h3>
     <p>No Wi‑Fi found yet. Connect this phone to <b>Wi‑Fi</b> (at home) or turn on its <b>Hotspot</b> (on the go), then tap ↻.</p>${btn('refreship', '', '↻ Check again', 'ghost small')}</div>`;
   const ip = L.ips[L.ipIdx % L.ips.length], url = `http://${ip.ip}:${L.port}`;
@@ -527,6 +547,11 @@ const H = {
   emo: v => { L.emo = v; render(); },
   togglejoin: () => { L.hideJoin = !L.hideJoin; render(); },
   ip: () => { L.ipIdx++; render(); },
+  room: () => {
+    const i = $('#rm'), r = i ? i.value.trim().toUpperCase() : '';
+    if (i && !r) { i.focus(); return; }
+    location.search = r ? '?r=' + encodeURIComponent(r) : '';
+  },
   refreship: async () => { await loadInfo(); render(); },
   join: () => {
     const i = $('#nm'), name = i.value.trim();
@@ -567,6 +592,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'nm') H.join();
+  if (e.target.id === 'rm') H.room();
   if (e.target.id === 'fib') H.fib();
 });
 
